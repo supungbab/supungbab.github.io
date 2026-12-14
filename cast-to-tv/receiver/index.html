@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>Cast to TV Receiver</title>
+  <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+</head>
+<body>
+  <cast-media-player></cast-media-player>
+  <script>
+    const NS = 'urn:x-cast:com.casttotv.diag';
+    const context = cast.framework.CastReceiverContext.getInstance();
+    context.getPlayerManager().addEventListener(
+      cast.framework.events.EventType.ERROR,
+      e => context.sendCustomMessage(NS, undefined, {
+        code: e.detailedErrorCode,
+        reason: e.reason,
+        message: String((e.error && e.error.message) || e.error || '')
+      })
+    );
+    context.start({ customNamespaces: { [NS]: cast.framework.system.MessageType.JSON } });
+  </script>
+</body>
+</html>
