@@ -10,15 +10,57 @@
   <cast-media-player></cast-media-player>
   <script>
     const NS = 'urn:x-cast:com.casttotv.diag';
+    const { EventType } = cast.framework.events;
     const context = cast.framework.CastReceiverContext.getInstance();
-    context.getPlayerManager().addEventListener(
-      cast.framework.events.EventType.ERROR,
-      e => context.sendCustomMessage(NS, undefined, {
-        code: e.detailedErrorCode,
-        reason: e.reason,
-        message: String((e.error && e.error.message) || e.error || '')
-      })
-    );
+    const player = context.getPlayerManager();
+    const round = n => Math.round(n * 10) / 10;
+
+    function bufferAhead() {
+      const video = document.querySelector('cast-media-player').getMediaElement();
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (video.currentTime >= video.buffered.start(i) - 0.5 && video.currentTime <= video.buffered.end(i)) {
+          return round(video.buffered.end(i) - video.currentTime);
+        }
+      }
+      return 0;
+    }
+
+    function send(type, data) {
+      try {
+        const stats = player.getStats() || {};
+        context.sendCustomMessage(NS, undefined, Object.assign({
+          type,
+          pos: round(player.getCurrentTimeSec() || 0),
+          ahead: bufferAhead(),
+          height: stats.height,
+          dropped: stats.droppedFrames
+        }, data));
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    let bufferingSince = 0;
+    player.addEventListener(EventType.BUFFERING, e => {
+      if (e.isBuffering) {
+        bufferingSince = Date.now();
+        send('buffering-start');
+      } else if (bufferingSince) {
+        send('buffering-end', { sec: round((Date.now() - bufferingSince) / 1000) });
+        bufferingSince = 0;
+      }
+    });
+    player.addEventListener(EventType.SEGMENT_DOWNLOADED, e => send('segment', {
+      ms: Math.round(e.downloadTime),
+      kb: Math.round(e.size / 1024),
+      mbps: round(e.size * 8 / 1000 / e.downloadTime)
+    }));
+    player.addEventListener(EventType.BITRATE_CHANGED, e => send('bitrate', { mbps: round(e.totalBitrate / 1e6) }));
+    player.addEventListener(EventType.ERROR, e => send('error', {
+      code: e.detailedErrorCode,
+      reason: e.reason,
+      message: String((e.error && e.error.message) || e.error || '')
+    }));
     context.start({ customNamespaces: { [NS]: cast.framework.system.MessageType.JSON } });
   </script>
 </body>
